@@ -619,13 +619,28 @@ $('nombre').onchange=()=>{linkPedir();try{localStorage.setItem('bingoNombre',$('
 let nomT=null;$('nombre').addEventListener('input',()=>{clearTimeout(nomT);nomT=setTimeout(()=>$('nombre').onchange(),900);});
 try{$('nombre').value=localStorage.getItem('bingoNombre')||''}catch(e){}
 
+// Nombres que pone a mano quien canta (se guardan en su teléfono)
+let apodos={};try{const a=JSON.parse(localStorage.getItem('bingo-apodos')||'{}');if(a&&typeof a==='object')apodos=a;}catch(e){}
+const conApodo=(id,n)=>typeof apodos[id]==='string'&&apodos[id]?apodos[id]:n;
+let ultPeers=[];
+function ponerNombre(id,actual){
+  const v=prompt('¿Cómo se llama esta persona?',actual==='Un jugador'?'':actual);if(v===null)return;
+  const n=v.trim().slice(0,30);if(!n)return;
+  if(id===yo){$('nombre').value=n;$('nombre').onchange();}
+  else{apodos[id]=n;try{localStorage.setItem('bingo-apodos',JSON.stringify(apodos))}catch(e){}}
+  const g=gente.get(id);if(g)g.n=n;
+  let c=false;for(const k in tomados)if(tomados[k]&&tomados[k].yo===id&&tomados[k].nombre!==n){tomados[k].nombre=n;c=true;}
+  if(c&&online){publicar();drawPicker();drawPote();}
+  contar(ultPeers);
+}
+
 // La anfitriona anota en la base los cartones que cada jugador tomó
 function registrarTomados(peers){
   if(!host||!online)return;let cambio=false;
   for(const p of peers){
     const m=p.presence&&p.presence.mios;if(!m||typeof m!=='object'||typeof m.yo!=='string'||m.yo===yo)continue;
     const nums=Array.isArray(m.nums)?m.nums.filter(n=>Number.isInteger(n)&&n>=1&&n<=TOTAL).slice(0,MAX):[];
-    const nom=String(m.nombre||'Un jugador').slice(0,30);
+    const nom=conApodo(m.yo,String(m.nombre||'Un jugador').slice(0,30));
     for(const k in tomados)if(tomados[k].yo===m.yo&&!nums.includes(+k)){delete tomados[k];cambio=true;}
     for(const n of nums){const t=tomados[n];
       if(!t){tomados[n]={nombre:nom,yo:m.yo};cambio=true;}
@@ -684,7 +699,7 @@ function revisarCantos(peers){
     const key=p.peer+':'+c.t;if(vistos.has(key))continue;vistos.add(key);
     const g=carton(c.n),ok=tieneBingo(g,i=>st.called.includes(g[i])),fig=cualFigura(g,i=>st.called.includes(g[i]));
     const t=tomados[c.n],suyo=!t||t.yo===c.yo;
-    cantos.push({nombre:String(c.nombre||'Un jugador').slice(0,30),n:c.n,ok:ok&&suyo,suyo,fig,pagado:!!(t&&t.p)});
+    cantos.push({nombre:conApodo(c.yo,String(c.nombre||'Un jugador').slice(0,30)),n:c.n,ok:ok&&suyo,suyo,fig,pagado:!!(t&&t.p)});
   }
   mostrarCanto();
 }
@@ -723,18 +738,18 @@ todo();rolUI();
 // ---- Contador de gente ----
 let gente=new Map();try{const g=JSON.parse(localStorage.getItem('bingo-gente')||'null');if(g&&g.dia===new Date().toDateString()&&Array.isArray(g.l))for(const [k,v] of g.l)if(typeof k==='string')gente.set(k,{n:String(v.n||'').slice(0,40),t:v.t||''});}catch(e){}
 function contar(peers){
-  const ps=Array.isArray(peers)?peers:[];
+  const ps=Array.isArray(peers)?peers:[];ultPeers=ps;
   $('contador').hidden=false;$('cnow').textContent=String(Math.max(1,ps.length));
   if(!host)return;
   $('choybox').hidden=false;$('glista').hidden=false;
   const hora=new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'});
   for(const p of ps){const m=p.presence&&p.presence.mios;const id=(m&&typeof m.yo==='string')?m.yo:(p.isMe?yo:(p.peer||p.id||null));if(!id)continue;
-    const nom=(m&&typeof m.nombre==='string'&&m.nombre.trim())?m.nombre.trim().slice(0,40):(p.isMe?nombre():'');
+    const nom=conApodo(String(id),(m&&typeof m.nombre==='string'&&m.nombre.trim())?m.nombre.trim().slice(0,40):(p.isMe?nombre():''));
     const ya=gente.get(String(id));if(!ya)gente.set(String(id),{n:nom,t:hora});else if(nom&&nom!=='Un jugador'&&ya.n!==nom)ya.n=nom;}
   if(!gente.has(yo))gente.set(yo,{n:nombre(),t:hora});else if(nombre()!=='Un jugador')gente.get(yo).n=nombre();
   $('choy').textContent=String(gente.size);
   const ol=$('gnombres');ol.textContent='';
-  for(const v of gente.values()){const li=document.createElement('li');li.textContent=(v.n||'(sin nombre)')+(v.t?' · '+v.t:'');ol.appendChild(li);}
+  for(const [id,v] of gente){const li=document.createElement('li');li.style.marginBottom='8px';li.append((v.n||'(sin nombre)')+(v.t?' · '+v.t:'')+' ');const b=document.createElement('button');b.type='button';b.textContent='✏️ Poner nombre';b.style.cssText='font-size:14px;padding:6px 12px;min-height:40px';b.onclick=()=>ponerNombre(id,v.n||'');li.append(b);ol.appendChild(li);}
   try{localStorage.setItem('bingo-gente',JSON.stringify({dia:new Date().toDateString(),l:[...gente.entries()].slice(-500)}));}catch(e){}
 }
 document.addEventListener('click',e=>{if(e.target&&e.target.id==='gcopiar'){
