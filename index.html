@@ -614,8 +614,9 @@ $('ctotal').onchange=()=>{const v=+$('ctotal').value;if(!okT.includes(v))return;
 $('cmax').onchange=()=>{const v=+$('cmax').value;if(okM.includes(v)){MAX=v;todo();publicar();}};
 $('listo').onclick=()=>{$('elegir').open=false;$('cards').scrollIntoView({behavior:'smooth',block:'start'});};
 $('liberar').onclick=()=>{tomados={};st.nums.forEach(n=>{tomados[n]={nombre:nombre(),yo}});publicar();drawPicker();cmsg('Se liberaron todos los cartones (menos los tuyos).');};
-$('nombre').onchange=()=>{linkPedir();try{localStorage.setItem('bingoNombre',$('nombre').value.trim())}catch(e){}if(traerAnotados())todo();anunciar();
+$('nombre').onchange=()=>{linkPedir();try{localStorage.setItem('bingoNombre',$('nombre').value.trim())}catch(e){}if(traerAnotados())todo();anunciar();if(room&&misMsgs.length)room.presence({chat:{nombre:nombre(),m:misMsgs}}).catch(()=>{});
   if(host&&online){let c=false;for(const k in tomados)if(tomados[k].yo===yo){tomados[k].nombre=nombre();c=true}if(c)publicar();}};
+let nomT=null;$('nombre').addEventListener('input',()=>{clearTimeout(nomT);nomT=setTimeout(()=>$('nombre').onchange(),900);});
 try{$('nombre').value=localStorage.getItem('bingoNombre')||''}catch(e){}
 
 // La anfitriona anota en la base los cartones que cada jugador tomó
@@ -729,8 +730,8 @@ function contar(peers){
   const hora=new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'});
   for(const p of ps){const m=p.presence&&p.presence.mios;const id=(m&&typeof m.yo==='string')?m.yo:(p.isMe?yo:(p.peer||p.id||null));if(!id)continue;
     const nom=(m&&typeof m.nombre==='string'&&m.nombre.trim())?m.nombre.trim().slice(0,40):(p.isMe?nombre():'');
-    const ya=gente.get(String(id));if(!ya)gente.set(String(id),{n:nom,t:hora});else if(nom&&!ya.n)ya.n=nom;}
-  if(!gente.has(yo))gente.set(yo,{n:nombre(),t:hora});
+    const ya=gente.get(String(id));if(!ya)gente.set(String(id),{n:nom,t:hora});else if(nom&&nom!=='Un jugador'&&ya.n!==nom)ya.n=nom;}
+  if(!gente.has(yo))gente.set(yo,{n:nombre(),t:hora});else if(nombre()!=='Un jugador')gente.get(yo).n=nombre();
   $('choy').textContent=String(gente.size);
   const ol=$('gnombres');ol.textContent='';
   for(const v of gente.values()){const li=document.createElement('li');li.textContent=(v.n||'(sin nombre)')+(v.t?' · '+v.t:'');ol.appendChild(li);}
@@ -757,7 +758,7 @@ function leerChat(peers){
   for(const p of peers){if(p.isMe)continue;const c=p.presence&&p.presence.chat;if(!c||!Array.isArray(c.m))continue;
     const nom=String(c.nombre||'Alguien').slice(0,30);
     for(const m of c.m.slice(-6)){if(!m||typeof m.x!=='string'||!Number.isFinite(m.t))continue;const k=p.peer+':'+m.t;
-      if(!todos.has(k)){todos.set(k,{t:m.t,x:m.x.slice(0,140),nombre:nom,yo:false});nuevo=true;}}}
+      if(!todos.has(k)){todos.set(k,{t:m.t,x:m.x.slice(0,140),nombre:nom,yo:false});nuevo=true;}else if(todos.get(k).nombre!==nom){todos.get(k).nombre=nom;nuevo=true;}}}
   if(nuevo)dibujarChat();
 }
 function dibujarChat(){
