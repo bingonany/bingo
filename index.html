@@ -74,7 +74,7 @@ header p{margin:2px 0 0;color:#dfe6ff;font-size:15px}
 .estado.vivo .dot{background:#1aa34a;box-shadow:0 0 0 4px rgba(26,163,74,.25)}
 .estado span{flex:1 1 200px}
 .estado button{background:var(--r);color:#fff;box-shadow:none}
-.solo-host[hidden]{display:none}
+.solo-host[hidden]{display:none!important}#picker[hidden],#clavebox[hidden]{display:none!important}
 .pote{margin-top:10px;background:#1f9d55;color:#fff;border-radius:18px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}
 .pote small{display:block;font-size:13px;font-weight:700;opacity:.9}
 .pote b{font-family:"Baloo 2";font-size:clamp(30px,8vw,42px);line-height:1}
@@ -135,6 +135,7 @@ header p{margin:2px 0 0;color:#dfe6ff;font-size:15px}
   <div class="premios"><span><small>Para el ganador</small><b id="potefig">$0</b><span class="alt" id="potefigalt"></span></span><span id="acumbox"><small id="acumtit">Acumulado para el cartón lleno</small><b id="potelleno">$0</b><span class="alt" id="potellenoalt"></span></span><span id="casabox"><small>Para la casa</small><b id="potecasa">$0</b><span class="alt" id="potecasaalt"></span></span></div>
   <div class="hist" id="hist"></div>
 </div>
+<div class="estado solo-host" id="clavehost" style="display:block"><label style="font-weight:800">🔑 Palabra clave para elegir cartones <input id="clave" maxlength="20" autocomplete="off" autocapitalize="characters" placeholder="Ej.: AREPA25" style="display:block;width:100%;box-sizing:border-box;margin-top:6px;font:inherit;font-size:18px;min-height:46px;border-radius:12px;border:2px solid var(--line);padding:6px 12px;background:var(--bg);color:var(--ink)"></label><button id="claveok" type="button" style="margin-top:8px">Guardar palabra</button><p class="help" id="clavemsg" aria-live="polite" style="margin:8px 0 0"></p></div>
 <details class="lista solo-host" id="dinero">
   <summary>Dinero y pagos <span id="pagocount"></span></summary>
   <div class="fila"><label class="lbl">Moneda <select id="moneda"><option value="USD">Dólares (US$)</option><option value="CLP">Pesos chilenos ($)</option></select></label>
@@ -148,11 +149,16 @@ header p{margin:2px 0 0;color:#dfe6ff;font-size:15px}
     <option value="20">20 de cada 100</option>
     <option value="25">25 de cada 100</option>
   </select></label>
-  <label class="lbl reparto">¿Cuánto se aparta de cada mano para el cartón lleno? <select id="acumsel">
+  <label class="lbl reparto">¿Cuánto se aparta de cada mano para mi tío (o para lo que elijas abajo)? <select id="acumsel">
     <option value="0">Nada</option>
     <option value="10">10 de cada 100</option>
     <option value="15">15 de cada 100</option>
     <option value="20">20 de cada 100</option>
+    <option value="30">30 de cada 100</option>
+    <option value="40">40 de cada 100</option>
+    <option value="50">50 de cada 100</option>
+    <option value="60">60 de cada 100</option>
+    <option value="70">70 de cada 100</option>
   </select></label>
   <label class="lbl reparto">¿Para qué es lo apartado? <select id="acumdest">
     <option value="premio">Se suma al premio del cartón lleno</option>
@@ -307,6 +313,11 @@ header p{margin:2px 0 0;color:#dfe6ff;font-size:15px}
     <div class="anotar solo-host">
       <label>Anotar para <input id="anotar" maxlength="30" placeholder="Nombre de quien pidió por WhatsApp"></label>
       <p>Escribe el nombre y toca los cartones que te pidió. Para soltar uno, tócalo otra vez. Si dejas el nombre vacío, los cartones son para ti.</p>
+    </div>
+    <div class="anotar" id="clavebox" hidden>
+      <label>🔑 Palabra clave <input id="clavej" maxlength="20" autocomplete="off" autocapitalize="characters" placeholder="Pídesela a quien canta"></label>
+      <button id="clavejok" type="button" style="margin-top:8px">Entrar</button>
+      <p id="clavejmsg" aria-live="polite">Para elegir cartones, escribe la palabra clave. Te la da quien canta por WhatsApp.</p>
     </div>
     <div class="picker" id="picker"></div>
     <div class="anotados" id="anotados"></div>
@@ -510,7 +521,41 @@ function traerAnotados(){
   if(c){st.nums.sort((a,b)=>a-b);autoMarcar(st.called);cmsg('Quien canta te anotó cartones: ya están abajo.');}
   return c;
 }
-function drawPicker(){setTimeout(drawPote,0);
+// ---- Palabra clave: sin ella no se pueden reservar cartones ----
+let cl=null,clave='',claveJ='';try{claveJ=localStorage.getItem('bingo-clave-j')||''}catch(e){}
+const normClave=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,20);
+function picadillo(x){let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<x.length;i++){const c=x.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
+  a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);return(4294967296*(2097151&b)+(a>>>0)).toString(36);}
+const leerCl=x=>x&&typeof x==='object'&&typeof x.s==='string'&&typeof x.h==='string'?{s:x.s,h:x.h}:null;
+const abre=c=>!!cl&&!!c&&picadillo(cl.s+'|'+c)===cl.h;
+const conClave=()=>host||!cl||abre(claveJ);
+const pase=(id,c)=>picadillo(cl.s+'|'+id+'|'+c);
+const paseOk=m=>!cl||(abre(clave)&&!!m&&typeof m.yo==='string'&&m.k===pase(m.yo,clave));
+function drawClave(){
+  const falta=!conClave();$('clavebox').hidden=!falta;$('picker').hidden=falta;
+  if(host&&document.activeElement!==$('clave'))$('clave').value=clave;
+  if(host)$('clavemsg').textContent=!cl?'Sin palabra clave: cualquiera que entre puede elegir cartones.':abre(clave)?'✅ Activa. Solo quien escriba '+clave+' puede elegir cartones. Dásela a tu gente por WhatsApp.':'⚠️ Ya hay una palabra clave, pero este teléfono no la tiene. Escríbela otra vez y toca «Guardar palabra».';
+}
+function guardarClave(){
+  if(!online){$('clavemsg').textContent='Espera a que diga «En línea» y vuelve a tocar.';return;}
+  const c=normClave($('clave').value);$('clave').value=c;
+  if(c&&c.length<4){$('clavemsg').textContent='Usa al menos 4 letras o números.';return;}
+  clave=c;
+  if(!c)cl=null;else if(!abre(c)){const sal=Math.random().toString(36).slice(2,12);cl={s:sal,h:picadillo(sal+'|'+c)};}
+  try{localStorage.setItem('bingo-clave',c)}catch(e){}
+  if(dbRef&&miId)dbRef.doc('data/users/'+miId+'/clave').set({c}).catch(()=>{});
+  publicar();drawClave();contar(ultPeers);registrarTomados(ultPeers);
+}
+function entrarClave(){
+  const c=normClave($('clavej').value);
+  if(!abre(c)){$('clavejmsg').textContent='Esa no es. Revísala o pídesela a quien canta por WhatsApp.';return;}
+  claveJ=c;try{localStorage.setItem('bingo-clave-j',c)}catch(e){}
+  drawClave();anunciar();cmsg('¡Listo! Ya puedes elegir tus cartones.');
+}
+$('claveok').onclick=guardarClave;$('clavejok').onclick=entrarClave;
+$('clave').onkeydown=e=>{if(e.key==='Enter')guardarClave();};$('clavej').onkeydown=e=>{if(e.key==='Enter')entrarClave();};
+
+function drawPicker(){setTimeout(drawPote,0);drawClave();
   let h='';
   for(let n=1;n<=TOTAL;n++){
     const t=tomados[n],mio=st.nums.includes(n),otro=t&&!esMio(t);
@@ -576,15 +621,15 @@ function drawSigue(){
 }
 function publicar(){
   if(!online||!host)return;
-  const data={called:st.called.slice(),modo:$('modo').value,juegoId,t:Date.now(),ganador:ganador||null,tomados,ctotal:TOTAL,cmax:MAX,wa:waHost,precio,pct,mon,tasa,casa:casaPct,acumPct,acum,acumDest,acumCausa,mano,hist:hist.slice(-30)};
+  const data={called:st.called.slice(),modo:$('modo').value,juegoId,t:Date.now(),ganador:ganador||null,tomados,ctotal:TOTAL,cmax:MAX,wa:waHost,precio,pct,mon,tasa,casa:casaPct,acumPct,acum,acumDest,acumCausa,mano,hist:hist.slice(-30),cl};
   escribiendo=escribiendo.then(()=>ref.set(data)).catch(()=>estado('No se pudo enviar. Revisa tu internet.',false));
 }
-function anunciar(){if(room)room.presence({mios:{nums:st.nums.slice(),nombre:nombre(),yo}}).catch(()=>{});}
+function anunciar(){if(room)room.presence({mios:{nums:st.nums.slice(),nombre:nombre(),yo,k:!host&&cl&&abre(claveJ)?pase(yo,claveJ):''}}).catch(()=>{});}
 
 // ---- Elegir cartones ----
 let msgT;const cmsg=t=>{$('cantmsg').textContent=t;clearTimeout(msgT);if(t)msgT=setTimeout(()=>$('cantmsg').textContent='',9000)};
 $('picker').onclick=e=>{
-  const b=e.target.closest('button[data-p]');if(!b)return;const n=+b.dataset.p;
+  const b=e.target.closest('button[data-p]');if(!b||!conClave())return;const n=+b.dataset.p;
   const para=host?$('anotar').value.trim().slice(0,30):'';
   if(para){
     const t=tomados[n];
@@ -620,6 +665,7 @@ let nomT=null;$('nombre').addEventListener('input',()=>{clearTimeout(nomT);nomT=
 try{$('nombre').value=localStorage.getItem('bingoNombre')||''}catch(e){}
 
 // Nombres que pone a mano quien canta (se guardan en su teléfono)
+try{clave=normClave(localStorage.getItem('bingo-clave'))}catch(e){}
 let apodos={};try{const a=JSON.parse(localStorage.getItem('bingo-apodos')||'{}');if(a&&typeof a==='object')apodos=a;}catch(e){}
 const conApodo=(id,n)=>typeof apodos[id]==='string'&&apodos[id]?apodos[id]:n;
 let ultPeers=[];
@@ -638,7 +684,7 @@ function ponerNombre(id,actual){
 function registrarTomados(peers){
   if(!host||!online)return;let cambio=false;
   for(const p of peers){
-    const m=p.presence&&p.presence.mios;if(!m||typeof m!=='object'||typeof m.yo!=='string'||m.yo===yo)continue;
+    const m=p.presence&&p.presence.mios;if(!m||typeof m!=='object'||typeof m.yo!=='string'||m.yo===yo||!paseOk(m))continue;
     const nums=Array.isArray(m.nums)?m.nums.filter(n=>Number.isInteger(n)&&n>=1&&n<=TOTAL).slice(0,MAX):[];
     const nom=conApodo(m.yo,String(m.nombre||'Un jugador').slice(0,30));
     for(const k in tomados)if(tomados[k].yo===m.yo&&!nums.includes(+k)){delete tomados[k];cambio=true;}
@@ -696,7 +742,7 @@ function revisarCantos(peers){
   for(const p of peers){
     const c=p.presence&&p.presence.canto;
     if(!c||typeof c!=='object'||c.j!==juegoId||!Number.isInteger(c.n)||c.n<1||c.n>TOTAL)continue;
-    const key=p.peer+':'+c.t;if(vistos.has(key))continue;vistos.add(key);
+    if(cl&&!tomados[c.n]&&!paseOk(p.presence.mios))continue;const key=p.peer+':'+c.t;if(vistos.has(key))continue;vistos.add(key);
     const g=carton(c.n),ok=tieneBingo(g,i=>st.called.includes(g[i])),fig=cualFigura(g,i=>st.called.includes(g[i]));
     const t=tomados[c.n],suyo=!t||t.yo===c.yo;
     cantos.push({nombre:conApodo(c.yo,String(c.nombre||'Un jugador').slice(0,30)),n:c.n,ok:ok&&suyo,suyo,fig,pagado:!!(t&&t.p)});
@@ -745,11 +791,11 @@ function contar(peers){
   const hora=new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'});
   for(const p of ps){const m=p.presence&&p.presence.mios;const id=(m&&typeof m.yo==='string')?m.yo:(p.isMe?yo:(p.peer||p.id||null));if(!id)continue;
     const nom=conApodo(String(id),(m&&typeof m.nombre==='string'&&m.nombre.trim())?m.nombre.trim().slice(0,40):(p.isMe?nombre():''));
-    const ya=gente.get(String(id));if(!ya)gente.set(String(id),{n:nom,t:hora});else if(nom&&nom!=='Un jugador'&&ya.n!==nom)ya.n=nom;}
+    const ya=gente.get(String(id));if(ya)ya.k=!!cl&&paseOk(m);if(!ya)gente.set(String(id),{n:nom,t:hora});else if(nom&&nom!=='Un jugador'&&ya.n!==nom)ya.n=nom;}
   if(!gente.has(yo))gente.set(yo,{n:nombre(),t:hora});else if(nombre()!=='Un jugador')gente.get(yo).n=nombre();
   $('choy').textContent=String(gente.size);
   const ol=$('gnombres');ol.textContent='';
-  for(const [id,v] of gente){const li=document.createElement('li');li.style.marginBottom='8px';li.append((v.n||'(sin nombre)')+(v.t?' · '+v.t:'')+' ');const b=document.createElement('button');b.type='button';b.textContent='✏️ Poner nombre';b.style.cssText='font-size:14px;padding:6px 12px;min-height:40px';b.onclick=()=>ponerNombre(id,v.n||'');li.append(b);ol.appendChild(li);}
+  for(const [id,v] of gente){const li=document.createElement('li');li.style.marginBottom='8px';li.append((v.k?'🔑 ':'')+(v.n||'(sin nombre)')+(v.t?' · '+v.t:'')+' ');const b=document.createElement('button');b.type='button';b.textContent='✏️ Poner nombre';b.style.cssText='font-size:14px;padding:6px 12px;min-height:40px';b.onclick=()=>ponerNombre(id,v.n||'');li.append(b);ol.appendChild(li);}
   try{localStorage.setItem('bingo-gente',JSON.stringify({dia:new Date().toDateString(),l:[...gente.entries()].slice(-500)}));}catch(e){}
 }
 document.addEventListener('click',e=>{if(e.target&&e.target.id==='gcopiar'){
@@ -930,7 +976,7 @@ $('precio').onchange=()=>{precio=Math.max(0,Math.min(1000000,Math.round((+$('pre
 $('tasa').onchange=()=>{tasa=Math.max(0,Math.min(1000000,Math.round((+$('tasa').value||0)*100)/100));$('tasa').value=tasa||'';drawPote();publicar();};
 $('acumdest').onchange=()=>{acumDest=$('acumdest').value==='causa'?'causa':'premio';drawPote();publicar();};
 $('acumcausa').onchange=()=>{acumCausa=$('acumcausa').value.trim().slice(0,60);drawPote();publicar();};
-$('acumsel').onchange=()=>{acumPct=[0,10,15,20].includes(+$('acumsel').value)?+$('acumsel').value:0;drawPote();publicar();};
+$('acumsel').onchange=()=>{acumPct=[0,10,15,20,30,40,50,60,70].includes(+$('acumsel').value)?+$('acumsel').value:0;drawPote();publicar();};
 $('casa').onchange=()=>{casaPct=[0,10,15,20,25].includes(+$('casa').value)?+$('casa').value:0;drawPote();publicar();};
 $('pct').onchange=()=>{pct=Math.max(0,Math.min(100,Math.round(+$('pct').value||0)));drawPote();publicar();};
 const premioDe=fig=>{const c=cuentas();return fig==='Cartón lleno'?c.lleno:c.fig;};
@@ -939,7 +985,8 @@ function iniciarLista(db,id){
   dbRef=db;miId=id;
   db.collection('data/users/'+id).onSnapshot(snap=>{
     const pd=snap.docs.find(d=>d.id==='pagos');if(pd){const v=pd.data();pagos=v&&v.p&&typeof v.p==='object'?{...v.p}:{};drawPote();}
-    invitados=snap.docs.filter(d=>d.id!=='pagos').map(d=>{const v=d.data();return{id:d.id,nombre:String(v.nombre||'').slice(0,30),correo:String(v.correo||'').slice(0,80),t:+v.t||0,invitado:!!v.invitado}}).filter(x=>x.correo);
+    const cd=snap.docs.find(d=>d.id==='clave');if(cd){const c=normClave((cd.data()||{}).c);if(c!==clave){clave=c;drawClave();registrarTomados(ultPeers);contar(ultPeers);}}
+    invitados=snap.docs.filter(d=>d.id!=='pagos'&&d.id!=='clave').map(d=>{const v=d.data();return{id:d.id,nombre:String(v.nombre||'').slice(0,30),correo:String(v.correo||'').slice(0,80),t:+v.t||0,invitado:!!v.invitado}}).filter(x=>x.correo);
     dibujarLista();
   },()=>{});
 }
@@ -968,7 +1015,8 @@ function modoLocal(msg){online=false;host=true;rolUI();if(!room)chatInfo();$('li
       const d=snap.exists?snap.data():null,cache=snap.metadata&&snap.metadata.fromCache;
       if(host){
         if(primera&&!cache){
-          if(d){if(d.mon==='CLP'||d.mon==='USD'){mon=d.mon;$('moneda').value=mon;$('precio').step=mon==='USD'?'0.5':'100';}if(d.mon&&Number.isFinite(d.precio)){precio=d.precio;$('precio').value=precio;}if(Number.isFinite(d.pct)){pct=[50,30,20,0].includes(d.pct)?d.pct:30;$('pct').value=pct;}if(Number.isFinite(d.tasa)&&d.tasa>0){tasa=d.tasa;$('tasa').value=tasa;}if([0,10,15,20,25].includes(d.casa)){casaPct=d.casa;$('casa').value=String(casaPct);}if([0,10,15,20].includes(d.acumPct)){acumPct=d.acumPct;$('acumsel').value=String(acumPct);}if(Number.isFinite(d.acum)&&d.acum>=0)acum=d.acum;if(d.acumDest==='causa'||d.acumDest==='premio'){acumDest=d.acumDest;$('acumdest').value=acumDest;}if(typeof d.acumCausa==='string'){acumCausa=d.acumCausa.slice(0,60);$('acumcausa').value=acumCausa;}if(Number.isInteger(d.mano)&&d.mano>0)mano=d.mano;leerCantidad(d);hist=leerHist(d.hist);if(!waHost&&d.wa){waHost=soloDigitos(d.wa);$('miwa').value='+'+waHost;}st.called=Array.isArray(d.called)?d.called.slice():[];juegoId=d.juegoId||juegoId;ganador=d.ganador||null;
+          if(d){cl=leerCl(d.cl);if(d.mon==='CLP'||d.mon==='USD'){mon=d.mon;$('moneda').value=mon;$('precio').step=mon==='USD'?'0.5':'100';}if(d.mon&&Number.isFinite(d.precio)){precio=d.precio;$('precio').value=precio;}if(Number.isFinite(d.pct)){pct=[50,30,20,0].includes(d.pct)?d.pct:30;$('pct').value=pct;}if(Number.isFinite(d.tasa)&&d.tasa>0){tasa=d.tasa;$('tasa').value=tasa;}if([0,10,15,20,25].includes(d.casa)){casaPct=d.casa;$('casa').value=String(casaPct);}if([0,10,15,20,30,40,50,60,70].includes(d.acumPct)){acumPct=d.acumPct;$('acumsel').value=String(acumPct);}if(Number.isFinite(d.acum)&&d.acum>=0)acum=d.acum;if(d.acumDest==='causa'||d.acumDest==='premio'){acumDest=d.acumDest;$('acumdest').value=acumDest;}if(typeof d.acumCausa==='string'){acumCausa=d.acumCausa.slice(0,60);$('acumcausa').value=acumCausa;}if(Number.isInteger(d.mano)&&d.mano>0)mano=d.mano;leerCantidad(d);hist=leerHist(d.hist);if(!waHost&&d.wa){waHost=soloDigitos(d.wa);$('miwa').value='+'+waHost;}st.called=Array.isArray(d.called)?d.called.slice():[];juegoId=d.juegoId||juegoId;ganador=d.ganador||null;
+            try{if(!localStorage.getItem('bingo-reparto60')){casaPct=0;$('casa').value='0';acumPct=60;$('acumsel').value='60';acumDest='causa';$('acumdest').value='causa';if(!acumCausa){acumCausa='los gastos de mi tío Nicolás Azuaje';$('acumcausa').value=acumCausa;}localStorage.setItem('bingo-reparto60','1');}}catch(e){}
             if(d.modo&&modoOk(d.modo))$('modo').value=d.modo;tomados=JSON.parse(JSON.stringify(d.tomados||{}));
             mostrarBola(st.called[st.called.length-1],false);}
           st.nums.forEach(n=>{if(!tomados[n])tomados[n]={nombre:nombre(),yo}});
@@ -981,9 +1029,10 @@ function modoLocal(msg){online=false;host=true;rolUI();if(!room)chatInfo();$('li
       if(d.juegoId!==juegoId){juegoId=d.juegoId;limpiarMarcas();cmsg('');if(room)room.presence({canto:null}).catch(()=>{});}
       verGanador(d.ganador,primera);
       waHost=soloDigitos(d.wa);linkPedir();
-      mon=d.mon==='CLP'?'CLP':'USD';tasa=Number.isFinite(d.tasa)&&d.tasa>0?d.tasa:0;casaPct=[0,10,15,20,25].includes(d.casa)?d.casa:0;acumPct=[0,10,15,20].includes(d.acumPct)?d.acumPct:0;acum=Number.isFinite(d.acum)&&d.acum>=0?d.acum:0;acumDest=d.acumDest==='causa'?'causa':'premio';acumCausa=typeof d.acumCausa==='string'?d.acumCausa.slice(0,60):'';mano=Number.isInteger(d.mano)&&d.mano>0?d.mano:1;leerCantidad(d);hist=leerHist(d.hist);
+      mon=d.mon==='CLP'?'CLP':'USD';tasa=Number.isFinite(d.tasa)&&d.tasa>0?d.tasa:0;casaPct=[0,10,15,20,25].includes(d.casa)?d.casa:0;acumPct=[0,10,15,20,30,40,50,60,70].includes(d.acumPct)?d.acumPct:0;acum=Number.isFinite(d.acum)&&d.acum>=0?d.acum:0;acumDest=d.acumDest==='causa'?'causa':'premio';acumCausa=typeof d.acumCausa==='string'?d.acumCausa.slice(0,60):'';mano=Number.isInteger(d.mano)&&d.mano>0?d.mano:1;leerCantidad(d);hist=leerHist(d.hist);
       precio=Number.isFinite(d.precio)?Math.max(0,d.precio):0;pct=Number.isFinite(d.pct)?Math.max(0,Math.min(100,d.pct)):30;
       tomados=d.tomados&&typeof d.tomados==='object'?d.tomados:{};
+      {const antesCl=JSON.stringify(cl);cl=leerCl(d.cl);if(JSON.stringify(cl)!==antesCl)anunciar();}
       traerAnotados();
       const quitados=st.nums.filter(n=>tomados[n]&&!esMio(tomados[n]));
       if(quitados.length){st.nums=st.nums.filter(n=>!quitados.includes(n));quitados.forEach(n=>{delete st.marks[n]});anunciar();
