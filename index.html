@@ -619,21 +619,28 @@ function drawSigue(){
   li('Cuando empiece la mano, toca «Activar sonido» y «Marcar solo» para que tus cartones se marquen solos.');
   li('Si haces bingo, toca «¡Cantar BINGO!» enseguida.');
 }
+const TAB=Math.random().toString(36).slice(2,10);let ultT=0;
+// lo mío siempre lleva mi nombre, y solo cuenta como mío si está a mi nombre
+function ordenarMios(){if(!host||!online)return;
+  for(const k in tomados)if(tomados[k]&&tomados[k].yo===yo)tomados[k].nombre=nombre();
+  st.nums=st.nums.filter(n=>!tomados[n]||tomados[n].yo===yo);}
 function publicar(){
-  if(!online||!host)return;
-  const data={called:st.called.slice(),modo:$('modo').value,juegoId,t:Date.now(),ganador:ganador||null,tomados,ctotal:TOTAL,cmax:MAX,wa:waHost,precio,pct,mon,tasa,casa:casaPct,acumPct,acum,acumDest,acumCausa,mano,hist:hist.slice(-30),cl};
+  if(!online||!host)return;ordenarMios();ultT=Date.now();
+  const data={called:st.called.slice(),modo:$('modo').value,juegoId,t:ultT,tab:TAB,ganador:ganador||null,tomados,ctotal:TOTAL,cmax:MAX,wa:waHost,precio,pct,mon,tasa,casa:casaPct,acumPct,acum,acumDest,acumCausa,mano,hist:hist.slice(-30),cl};
   escribiendo=escribiendo.then(()=>ref.set(data)).catch(()=>estado('No se pudo enviar. Revisa tu internet.',false));
 }
 function anunciar(){if(room)room.presence({mios:{nums:st.nums.slice(),nombre:nombre(),yo,k:!host&&cl&&abre(claveJ)?pase(yo,claveJ):''}}).catch(()=>{});}
 
 // ---- Elegir cartones ----
-let msgT;const cmsg=t=>{$('cantmsg').textContent=t;clearTimeout(msgT);if(t)msgT=setTimeout(()=>$('cantmsg').textContent='',9000)};
+let avT;function aviso(t){let a=$('avisito');if(!a){a=document.createElement('div');a.id='avisito';a.style.cssText='position:fixed;left:12px;right:12px;bottom:18px;z-index:60;background:#0a2f73;color:#fff;border:3px solid #ffcc00;border-radius:16px;padding:14px 16px;font-weight:800;text-align:center;pointer-events:none';document.body.append(a);}
+  a.textContent=t;a.hidden=!t;clearTimeout(avT);if(t)avT=setTimeout(()=>a.hidden=true,4500);}
+let msgT;const cmsg=t=>{$('cantmsg').textContent=t;aviso(t);clearTimeout(msgT);if(t)msgT=setTimeout(()=>$('cantmsg').textContent='',9000)};
 $('picker').onclick=e=>{
   const b=e.target.closest('button[data-p]');if(!b||!conClave())return;const n=+b.dataset.p;
   const para=host?$('anotar').value.trim().slice(0,30):'';
   if(para){
     const t=tomados[n];
-    if(st.nums.includes(n)){cmsg('El cartón N° '+n+' es tuyo. Suéltalo primero con el nombre vacío.');return;}
+    if(st.nums.includes(n)){cmsg('El N° '+n+' es tuyo ('+nombre()+'). Para dárselo a '+para+', primero borra el nombre y suéltalo.');return;}
     if(t&&mismoNombre(t.nombre,para)){delete tomados[n];cmsg('Cartón N° '+n+' liberado.');}
     else if(t){cmsg('El cartón N° '+n+' ya lo tiene '+String(t.nombre).slice(0,30)+'.');return;}
     else{tomados[n]={nombre:para,yo:'a:'+para.toLowerCase(),a:true};cmsg('Cartón N° '+n+' anotado para '+para+'.');}
@@ -1021,7 +1028,10 @@ function modoLocal(msg){online=false;host=true;rolUI();if(!room)chatInfo();$('li
             mostrarBola(st.called[st.called.length-1],false);}
           st.nums.forEach(n=>{if(!tomados[n])tomados[n]={nombre:nombre(),yo}});
           st.nums=st.nums.filter(n=>tomados[n].yo===yo);
-          todo();publicar();primera=false;
+          ordenarMios();todo();publicar();primera=false;
+        }else if(d&&!cache&&d.tab&&d.tab!==TAB&&+d.t>ultT){
+          ultT=+d.t;tomados=JSON.parse(JSON.stringify(d.tomados||{}));ordenarMios();todo();
+          aviso('Ojo: tienes el bingo abierto en otra pestaña o teléfono. Cierra uno y deja solo este.');
         }
         return;
       }
