@@ -395,7 +395,9 @@ const HOST_EMAIL='nanyperales26@gmail.com';
   let uActual=null;
   const user={isOwner:async()=>!!(uActual&&!uActual.isAnonymous&&String(uActual.email||'').toLowerCase()===HOST_EMAIL),id:async()=>uActual?uActual.uid:null};
   let estadoSala={},miRef=null;
-  function escribir(){if(!miRef)return Promise.resolve();return miRef.set({j:JSON.stringify(estadoSala),t:firebase.database.ServerValue.TIMESTAMP});}
+  function escribir(){if(!miRef)return Promise.resolve();return miRef.set({j:JSON.stringify(estadoSala),t:firebase.database.ServerValue.TIMESTAMP}).then(dejarGuardado);}
+  // al salir no se borra: queda guardado quién es y qué cartones eligió
+  function dejarGuardado(){return miRef.onDisconnect().set({j:JSON.stringify({mios:estadoSala.mios||null,off:true}),t:firebase.database.ServerValue.TIMESTAMP});}
   const room={
     presence(obj){for(const k in obj){if(obj[k]===null||obj[k]===undefined)delete estadoSala[k];else estadoSala[k]=obj[k];}return escribir();},
     onPeers(ok,err){const r=rtdb.ref('sala');const f=s=>{const peers=[];s.forEach(c=>{const v=c.val();let p={};try{p=JSON.parse(v&&v.j||'{}')}catch(e){}peers.push({peer:c.key,isMe:!!(uActual&&c.key===uActual.uid),presence:p});});ok({peers});};r.on('value',f,e=>{err&&err(e)});return()=>r.off('value',f);}
@@ -406,7 +408,8 @@ const HOST_EMAIL='nanyperales26@gmail.com';
     if(name==='user')return user;
     if(name==='room'){
       if(!miRef){miRef=rtdb.ref('sala/'+u.uid);
-        rtdb.ref('.info/connected').on('value',s=>{if(s.val()===true){miRef.onDisconnect().remove().then(escribir).catch(()=>{});}});}
+        rtdb.ref('.info/connected').on('value',s=>{if(s.val()===true){dejarGuardado().then(escribir).catch(()=>{});}});
+        rtdb.ref('.info/serverTimeOffset').on('value',s=>{window.desfaseBingo=+s.val()||0;});}
       return room;}
     return null;}};
   window.addEventListener('DOMContentLoaded',()=>{
@@ -517,7 +520,7 @@ const esMio=t=>!t||t.yo===yo||(t.a&&!host&&mismoNombre(t.nombre,nombre()));
 function traerAnotados(){
   if(host||!nombre())return false;let c=false;
   for(const k in tomados){const t=tomados[k],n=+k;
-    if(t&&t.a&&mismoNombre(t.nombre,$('nombre').value)&&!st.nums.includes(n)&&st.nums.length<MAX){st.nums.push(n);marcas(n);c=true;}}
+    if(t&&t.a&&mismoNombre(t.nombre,$('nombre').value)&&!st.nums.includes(n)&&st.nums.length<MAX){st.nums.push(n);at[n]=ahora();marcas(n);c=true;}}
   if(c){st.nums.sort((a,b)=>a-b);autoMarcar(st.called);cmsg('Quien canta te anotó cartones: ya están abajo.');}
   return c;
 }
@@ -558,15 +561,15 @@ $('clave').onkeydown=e=>{if(e.key==='Enter')guardarClave();};$('clavej').onkeydo
 function drawPicker(){setTimeout(drawPote,0);drawClave();
   let h='';
   for(let n=1;n<=TOTAL;n++){
-    const t=tomados[n],mio=st.nums.includes(n),otro=t&&!esMio(t);
+    const mio=st.nums.includes(n),t=tomados[n]||(mio?null:pend[n]),otro=t&&!esMio(t);
     h+=`<button data-p="${n}" class="${mio?'mio':otro?'tom':''}${t&&!t.p?' res':''}" aria-pressed="${mio}" ${otro?'aria-disabled="true"':''}>${n}</button>`;
   }
   $('picker').innerHTML=h;
   // nombres de quién tiene cada cartón (texto seguro)
-  $('picker').querySelectorAll('button.tom').forEach(b=>{const t=tomados[b.dataset.p];b.title='Lo tiene '+String(t.nombre||'otra persona').slice(0,30);b.setAttribute('aria-label','Cartón '+b.dataset.p+', tomado por '+b.title.slice(10));});
-  const por={};for(const k in tomados){const t=tomados[k];if(!t)continue;const nm=String(t.nombre||'Alguien').slice(0,30);(por[nm]=por[nm]||[]).push(+k);}
+  $('picker').querySelectorAll('button.tom').forEach(b=>{const t=tomados[b.dataset.p]||pend[b.dataset.p]||{};b.title='Lo tiene '+String(t.nombre||'otra persona').slice(0,30);b.setAttribute('aria-label','Cartón '+b.dataset.p+', tomado por '+b.title.slice(10));});
+  const todosT={...pend,...tomados};const por={};for(const k in todosT){const t=todosT[k];if(!t)continue;const nm=String(t.nombre||'Alguien').slice(0,30);(por[nm]=por[nm]||[]).push(+k);}
   const box=$('anotados');box.textContent='';
-  Object.keys(por).sort().forEach(nm=>{const d=document.createElement('div'),b=document.createElement('b');b.textContent=nm+': ';const ns=por[nm].sort((a,b)=>a-b),sinp=ns.some(k=>!tomados[k].p);d.append(b,'N° '+ns.join(', ')+(sinp?' (reservado, falta pagar)':''));box.append(d);});
+  Object.keys(por).sort().forEach(nm=>{const d=document.createElement('div'),b=document.createElement('b');b.textContent=nm+': ';const ns=por[nm].sort((a,b)=>a-b),sinp=ns.some(k=>!todosT[k].p);d.append(b,'N° '+ns.join(', ')+(sinp?' (reservado, falta pagar)':''));box.append(d);});
   $('elegcount').textContent=st.nums.length?'('+st.nums.length+(st.nums.length===1?' tuyo':' tuyos')+': N° '+st.nums.join(', ')+')':'';
 }
 function drawBoard(){
@@ -612,7 +615,7 @@ function drawSigue(){
   else{
     const l1=li('Avísale a quien canta qué cartones elegiste y paga '+(precio>0?doble(total)+' ('+nums.length+' × '+pesos(precio)+')':'tus cartones')+'. Manda la captura del comprobante.');
     if(waHost){const a=document.createElement('a');a.className='wa';a.target='_blank';a.rel='noopener';
-      a.href='https://wa.me/'+waHost+'?text='+encodeURIComponent('Hola, soy '+nombre()+'. Elegí los cartones N° '+nums.join(', ')+(precio>0?'. Total: '+doble(total):'')+'. Te mando el comprobante.');
+      a.href='https://wa.me/'+waHost+'?text='+encodeURIComponent('Hola, soy '+nombre()+'. Elegí los cartones N° '+nums.join(', ')+(precio>0?'. Total por mano: '+doble(total)+(mon==='USD'?' ($'+(total*1000).toLocaleString('es-CL')+' en Chile, o Bs. a la tasa BCV del día)':''):'')+'. Te mando el comprobante.');
       a.textContent='Avisar mis cartones por WhatsApp';l1.append(document.createElement('br'),a);}
     li('Espera que quien canta confirme tu pago: tus cartones dejan de decir «reservado».');
   }
@@ -626,10 +629,15 @@ function ordenarMios(){if(!host||!online)return;
   st.nums=st.nums.filter(n=>!tomados[n]||tomados[n].yo===yo);}
 function publicar(){
   if(!online||!host)return;ordenarMios();ultT=Date.now();
-  const data={called:st.called.slice(),modo:$('modo').value,juegoId,t:ultT,tab:TAB,ganador:ganador||null,tomados,ctotal:TOTAL,cmax:MAX,wa:waHost,precio,pct,mon,tasa,casa:casaPct,acumPct,acum,acumDest,acumCausa,mano,hist:hist.slice(-30),cl};
+  const data={called:st.called.slice(),modo:$('modo').value,juegoId,t:ultT,tab:TAB,ganador:ganador||null,tomados,ctotal:TOTAL,cmax:MAX,wa:waHost,precio,pct,mon,tasa,casa:casaPct,acumPct,acum,acumDest,acumCausa,mano,hist:hist.slice(-30),cl,lib,libTodo};
   escribiendo=escribiendo.then(()=>ref.set(data)).catch(()=>estado('No se pudo enviar. Revisa tu internet.',false));
 }
-function anunciar(){if(room)room.presence({mios:{nums:st.nums.slice(),nombre:nombre(),yo,k:!host&&cl&&abre(claveJ)?pase(yo,claveJ):''}}).catch(()=>{});}
+const ahora=()=>Date.now()+(window.desfaseBingo||0),entre=ahora();
+let at={};try{const a=JSON.parse(localStorage.getItem('bingo-at')||'{}');if(a&&typeof a==='object')at=a;}catch(e){}
+const guardarAt=()=>{for(const k in at)if(!st.nums.includes(+k))delete at[k];try{localStorage.setItem('bingo-at',JSON.stringify(at))}catch(e){}};
+let lib={},libTodo=0,pend={};
+const vigente=(n,t)=>(+t||1)>Math.max(+lib[n]||0,libTodo);
+function anunciar(){guardarAt();if(room)room.presence({mios:{nums:st.nums.slice(),at:{...at},d:ahora(),h:entre,nombre:nombre(),yo,k:!host&&cl&&abre(claveJ)?pase(yo,claveJ):''}}).catch(()=>{});}
 
 // ---- Elegir cartones ----
 let avT;function aviso(t){let a=$('avisito');if(!a){a=document.createElement('div');a.id='avisito';a.style.cssText='position:fixed;left:12px;right:12px;bottom:18px;z-index:60;background:#0a2f73;color:#fff;border:3px solid #ffcc00;border-radius:16px;padding:14px 16px;font-weight:800;text-align:center;pointer-events:none';document.body.append(a);}
@@ -641,7 +649,7 @@ $('picker').onclick=e=>{
   if(para){
     const t=tomados[n];
     if(st.nums.includes(n)){cmsg('El N° '+n+' es tuyo ('+nombre()+'). Para dárselo a '+para+', primero borra el nombre y suéltalo.');return;}
-    if(t&&mismoNombre(t.nombre,para)){delete tomados[n];cmsg('Cartón N° '+n+' liberado.');}
+    if(t&&mismoNombre(t.nombre,para)){delete tomados[n];lib[n]=ahora();cmsg('Cartón N° '+n+' liberado.');}
     else if(t){cmsg('El cartón N° '+n+' ya lo tiene '+String(t.nombre).slice(0,30)+'.');return;}
     else{tomados[n]={nombre:para,yo:'a:'+para.toLowerCase(),a:true};cmsg('Cartón N° '+n+' anotado para '+para+'.');}
     publicar();drawPicker();return;
@@ -649,10 +657,10 @@ $('picker').onclick=e=>{
   if(st.nums.includes(n)){st.nums=st.nums.filter(x=>x!==n);delete st.marks[n];delete st.won[n];
     if(host&&online&&tomados[n]&&tomados[n].yo===yo){delete tomados[n];publicar();}}
   else{
-    const t=tomados[n];
+    const t=tomados[n]||pend[n];
     if(t&&!esMio(t)){cmsg('El cartón N° '+n+' ya lo tiene '+String(t.nombre||'otra persona').slice(0,30)+'. Escoge otro.');return;}
     if(st.nums.length>=MAX){cmsg('Puedes tener hasta '+MAX+' cartones.');return;}
-    st.nums.push(n);st.nums.sort((a,b)=>a-b);marcas(n);autoMarcar(st.called);
+    st.nums.push(n);at[n]=ahora();st.nums.sort((a,b)=>a-b);marcas(n);autoMarcar(st.called);
     if(host&&online){tomados[n]={nombre:nombre(),yo};publicar();}
   }
   anunciar();todo();
@@ -665,7 +673,7 @@ $('ctotal').onchange=()=>{const v=+$('ctotal').value;if(!okT.includes(v))return;
   TOTAL=v;todo();publicar();};
 $('cmax').onchange=()=>{const v=+$('cmax').value;if(okM.includes(v)){MAX=v;todo();publicar();}};
 $('listo').onclick=()=>{$('elegir').open=false;$('cards').scrollIntoView({behavior:'smooth',block:'start'});};
-$('liberar').onclick=()=>{tomados={};st.nums.forEach(n=>{tomados[n]={nombre:nombre(),yo}});publicar();drawPicker();cmsg('Se liberaron todos los cartones (menos los tuyos).');};
+$('liberar').onclick=()=>{libTodo=ahora();lib={};tomados={};st.nums.forEach(n=>{tomados[n]={nombre:nombre(),yo}});publicar();drawPicker();cmsg('Se liberaron todos los cartones (menos los tuyos).');};
 $('nombre').onchange=()=>{linkPedir();try{localStorage.setItem('bingoNombre',$('nombre').value.trim())}catch(e){}if(traerAnotados())todo();anunciar();if(room&&misMsgs.length)room.presence({chat:{nombre:nombre(),m:misMsgs}}).catch(()=>{});
   if(host&&online){let c=false;for(const k in tomados)if(tomados[k].yo===yo){tomados[k].nombre=nombre();c=true}if(c)publicar();}};
 let nomT=null;$('nombre').addEventListener('input',()=>{clearTimeout(nomT);nomT=setTimeout(()=>$('nombre').onchange(),900);});
@@ -688,18 +696,30 @@ function ponerNombre(id,actual){
 }
 
 // La anfitriona anota en la base los cartones que cada jugador tomó
+function leerLib(d){lib=d.lib&&typeof d.lib==='object'?{...d.lib}:{};libTodo=+d.libTodo||0;}
+function reservas(peers){ // la última información de cada persona
+  const u=new Map();
+  for(const p of (Array.isArray(peers)?peers:[])){const m=p.presence&&p.presence.mios;if(!m||typeof m!=='object'||typeof m.yo!=='string'||m.yo===yo||!m.yo)continue;
+    const a=u.get(m.yo);if(!a||(+m.d||0)>=(+a.d||0))u.set(m.yo,m);}
+  return [...u.values()].map(m=>({yo:m.yo,m,nom:String(m.nombre||'Un jugador').slice(0,30),nums:Array.isArray(m.nums)?m.nums.filter(n=>Number.isInteger(n)&&n>=1&&n<=TOTAL).slice(0,MAX):[],at:m.at&&typeof m.at==='object'?m.at:{}}));
+}
+function pendientes(peers){ // lo que otros ya eligieron y falta que quien canta lo recoja
+  if(host||!online)return;const q={};
+  for(const x of reservas(peers))for(const n of x.nums)if(!tomados[n]&&vigente(n,x.at[n])&&(!q[n]||(+x.at[n]||1)<q[n].t))q[n]={nombre:x.nom,yo:x.yo,t:+x.at[n]||1};
+  if(JSON.stringify(q)!==JSON.stringify(pend)){pend=q;drawPicker();}
+}
 function registrarTomados(peers){
-  if(!host||!online)return;let cambio=false;
-  for(const p of peers){
-    const m=p.presence&&p.presence.mios;if(!m||typeof m!=='object'||typeof m.yo!=='string'||m.yo===yo||!paseOk(m))continue;
-    const nums=Array.isArray(m.nums)?m.nums.filter(n=>Number.isInteger(n)&&n>=1&&n<=TOTAL).slice(0,MAX):[];
-    const nom=conApodo(m.yo,String(m.nombre||'Un jugador').slice(0,30));
-    for(const k in tomados)if(tomados[k].yo===m.yo&&!nums.includes(+k)){delete tomados[k];cambio=true;}
-    for(const n of nums){const t=tomados[n];
-      if(!t){tomados[n]={nombre:nom,yo:m.yo};cambio=true;}
-      else if(t.yo===m.yo&&t.nombre!==nom){t.nombre=nom;cambio=true;}}
+  if(!host||!online)return;let cambio=false;const pide=[],nuevas={};
+  for(const x of reservas(peers)){
+    if(!paseOk(x.m))continue;const nom=conApodo(x.yo,x.nom);
+    for(const k in tomados)if(tomados[k].yo===x.yo&&!x.nums.includes(+k)){delete tomados[k];cambio=true;}
+    for(const n of x.nums){const t=tomados[n];
+      if(!t){if(vigente(n,x.at[n]))pide.push({n,nom,yo:x.yo,t:+x.at[n]||1});}
+      else if(t.yo===x.yo&&t.nombre!==nom){t.nombre=nom;cambio=true;}}
   }
+  pide.sort((a,b)=>a.t-b.t).forEach(q=>{if(tomados[q.n])return;tomados[q.n]={nombre:q.nom,yo:q.yo};cambio=true;(nuevas[q.nom]=nuevas[q.nom]||[]).push(q.n);});
   if(cambio){publicar();drawPicker();}
+  const k=Object.keys(nuevas);if(k.length)aviso('Nueva reserva: '+k.map(x=>x+', N° '+nuevas[x].sort((a,b)=>a-b).join(', ')).join(' · '));
 }
 
 // ---- Tómbola ----
@@ -792,11 +812,14 @@ todo();rolUI();
 let gente=new Map();try{const g=JSON.parse(localStorage.getItem('bingo-gente')||'null');if(g&&g.dia===new Date().toDateString()&&Array.isArray(g.l))for(const [k,v] of g.l)if(typeof k==='string')gente.set(k,{n:String(v.n||'').slice(0,40),t:v.t||''});}catch(e){}
 function contar(peers){
   const ps=Array.isArray(peers)?peers:[];ultPeers=ps;
-  $('contador').hidden=false;$('cnow').textContent=String(Math.max(1,ps.length));
+  $('contador').hidden=false;$('cnow').textContent=String(Math.max(1,ps.filter(p=>!(p.presence&&p.presence.off)).length));
   if(!host)return;
   $('choybox').hidden=false;$('glista').hidden=false;
   const hora=new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'});
-  for(const p of ps){const m=p.presence&&p.presence.mios;const id=(m&&typeof m.yo==='string')?m.yo:(p.isMe?yo:(p.peer||p.id||null));if(!id)continue;
+  const hoy=new Date().toDateString();
+  for(const p of ps){const m=p.presence&&p.presence.mios,off=!!(p.presence&&p.presence.off),llego=m&&Number.isFinite(m.h)?new Date(m.h):null;
+    if(off&&(!llego||llego.toDateString()!==hoy))continue;
+    const hora=(llego&&llego.toDateString()===hoy?llego:new Date()).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'});const id=(m&&typeof m.yo==='string')?m.yo:(p.isMe?yo:(p.peer||p.id||null));if(!id)continue;
     const nom=conApodo(String(id),(m&&typeof m.nombre==='string'&&m.nombre.trim())?m.nombre.trim().slice(0,40):(p.isMe?nombre():''));
     const ya=gente.get(String(id));if(ya)ya.k=!!cl&&paseOk(m);if(!ya)gente.set(String(id),{n:nom,t:hora});else if(nom&&nom!=='Un jugador'&&ya.n!==nom)ya.n=nom;}
   if(!gente.has(yo))gente.set(yo,{n:nombre(),t:hora});else if(nombre()!=='Un jugador')gente.get(yo).n=nombre();
@@ -1013,7 +1036,7 @@ function modoLocal(msg){online=false;host=true;rolUI();if(!room)chatInfo();$('li
     if(host&&user){try{const id=await user.id();if(id)iniciarLista(db,id);}catch(e){}}
     if(!host){$('pedir').hidden=false;linkPedir();}
     C.use('room').then(r=>{room=r;if(!r){chatInfo();return;}anunciar();
-      r.onPeers(ch=>{contar(ch.peers);registrarTomados(ch.peers);revisarCantos(ch.peers);leerChat(ch.peers);},()=>{room=null;chatInfo();});}).catch(()=>{});
+      r.onPeers(ch=>{contar(ch.peers);registrarTomados(ch.peers);pendientes(ch.peers);revisarCantos(ch.peers);leerChat(ch.peers);},()=>{room=null;chatInfo();});}).catch(()=>{});
     ref=db.doc('juego/actual');
     ref.onSnapshot(snap=>{
       clearTimeout(espera);online=true;
@@ -1022,15 +1045,15 @@ function modoLocal(msg){online=false;host=true;rolUI();if(!room)chatInfo();$('li
       const d=snap.exists?snap.data():null,cache=snap.metadata&&snap.metadata.fromCache;
       if(host){
         if(primera&&!cache){
-          if(d){cl=leerCl(d.cl);if(d.mon==='CLP'||d.mon==='USD'){mon=d.mon;$('moneda').value=mon;$('precio').step=mon==='USD'?'0.5':'100';}if(d.mon&&Number.isFinite(d.precio)){precio=d.precio;$('precio').value=precio;}if(Number.isFinite(d.pct)){pct=[50,30,20,0].includes(d.pct)?d.pct:30;$('pct').value=pct;}if(Number.isFinite(d.tasa)&&d.tasa>0){tasa=d.tasa;$('tasa').value=tasa;}if([0,10,15,20,25].includes(d.casa)){casaPct=d.casa;$('casa').value=String(casaPct);}if([0,10,15,20,30,40,50,60,70].includes(d.acumPct)){acumPct=d.acumPct;$('acumsel').value=String(acumPct);}if(Number.isFinite(d.acum)&&d.acum>=0)acum=d.acum;if(d.acumDest==='causa'||d.acumDest==='premio'){acumDest=d.acumDest;$('acumdest').value=acumDest;}if(typeof d.acumCausa==='string'){acumCausa=d.acumCausa.slice(0,60);$('acumcausa').value=acumCausa;}if(Number.isInteger(d.mano)&&d.mano>0)mano=d.mano;leerCantidad(d);hist=leerHist(d.hist);if(!waHost&&d.wa){waHost=soloDigitos(d.wa);$('miwa').value='+'+waHost;}st.called=Array.isArray(d.called)?d.called.slice():[];juegoId=d.juegoId||juegoId;ganador=d.ganador||null;
+          if(d){leerLib(d);cl=leerCl(d.cl);if(d.mon==='CLP'||d.mon==='USD'){mon=d.mon;$('moneda').value=mon;$('precio').step=mon==='USD'?'0.5':'100';}if(d.mon&&Number.isFinite(d.precio)){precio=d.precio;$('precio').value=precio;}if(Number.isFinite(d.pct)){pct=[50,30,20,0].includes(d.pct)?d.pct:30;$('pct').value=pct;}if(Number.isFinite(d.tasa)&&d.tasa>0){tasa=d.tasa;$('tasa').value=tasa;}if([0,10,15,20,25].includes(d.casa)){casaPct=d.casa;$('casa').value=String(casaPct);}if([0,10,15,20,30,40,50,60,70].includes(d.acumPct)){acumPct=d.acumPct;$('acumsel').value=String(acumPct);}if(Number.isFinite(d.acum)&&d.acum>=0)acum=d.acum;if(d.acumDest==='causa'||d.acumDest==='premio'){acumDest=d.acumDest;$('acumdest').value=acumDest;}if(typeof d.acumCausa==='string'){acumCausa=d.acumCausa.slice(0,60);$('acumcausa').value=acumCausa;}if(Number.isInteger(d.mano)&&d.mano>0)mano=d.mano;leerCantidad(d);hist=leerHist(d.hist);if(!waHost&&d.wa){waHost=soloDigitos(d.wa);$('miwa').value='+'+waHost;}st.called=Array.isArray(d.called)?d.called.slice():[];juegoId=d.juegoId||juegoId;ganador=d.ganador||null;
             try{if(!localStorage.getItem('bingo-reparto60')){casaPct=0;$('casa').value='0';acumPct=60;$('acumsel').value='60';acumDest='causa';$('acumdest').value='causa';if(!acumCausa){acumCausa='los gastos de mi tío Nicolás Azuaje';$('acumcausa').value=acumCausa;}localStorage.setItem('bingo-reparto60','1');}}catch(e){}
             if(d.modo&&modoOk(d.modo))$('modo').value=d.modo;tomados=JSON.parse(JSON.stringify(d.tomados||{}));
             mostrarBola(st.called[st.called.length-1],false);}
           st.nums.forEach(n=>{if(!tomados[n])tomados[n]={nombre:nombre(),yo}});
           st.nums=st.nums.filter(n=>tomados[n].yo===yo);
-          ordenarMios();todo();publicar();primera=false;
+          ordenarMios();todo();publicar();primera=false;registrarTomados(ultPeers);
         }else if(d&&!cache&&d.tab&&d.tab!==TAB&&+d.t>ultT){
-          ultT=+d.t;tomados=JSON.parse(JSON.stringify(d.tomados||{}));ordenarMios();todo();
+          ultT=+d.t;leerLib(d);tomados=JSON.parse(JSON.stringify(d.tomados||{}));ordenarMios();todo();
           aviso('Ojo: tienes el bingo abierto en otra pestaña o teléfono. Cierra uno y deja solo este.');
         }
         return;
@@ -1044,6 +1067,9 @@ function modoLocal(msg){online=false;host=true;rolUI();if(!room)chatInfo();$('li
       tomados=d.tomados&&typeof d.tomados==='object'?d.tomados:{};
       {const antesCl=JSON.stringify(cl);cl=leerCl(d.cl);if(JSON.stringify(cl)!==antesCl)anunciar();}
       traerAnotados();
+      leerLib(d);{const sol=st.nums.filter(n=>!tomados[n]&&!vigente(n,at[n]));
+        if(sol.length){st.nums=st.nums.filter(n=>!sol.includes(n));sol.forEach(n=>{delete st.marks[n]});anunciar();cmsg('Quien canta liberó el cartón N° '+sol.join(', ')+'. Si lo quieres, elígelo otra vez.');}}
+      pendientes(ultPeers);
       const quitados=st.nums.filter(n=>tomados[n]&&!esMio(tomados[n]));
       if(quitados.length){st.nums=st.nums.filter(n=>!quitados.includes(n));quitados.forEach(n=>{delete st.marks[n]});anunciar();
         cmsg('El cartón N° '+quitados.join(', ')+' ya lo había tomado otra persona. Escoge otro.');}
